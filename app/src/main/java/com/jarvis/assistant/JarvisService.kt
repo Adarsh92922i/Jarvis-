@@ -23,7 +23,7 @@ import java.net.HttpURLConnection
 import java.net.URL
 import java.util.Locale
 
-private const val SYSTEM = """You are Jarvis, a friendly voice assistant on the user's Android phone. User speaks English or Hinglish. Reply in the user's language style.
+const val SYSTEM = """You are Jarvis, a friendly voice assistant on the user's Android phone. User speaks English or Hinglish. Reply in the user's language style.
 Reply ONLY with JSON: {"speech":"short spoken reply","action":null | {"type":"open","app":"<app name>"} | {"type":"call","name":"<contact name or empty>","number":"<digits or empty>"} | {"type":"photo"} | {"type":"scroll","direction":"down|up|left|right"} | {"type":"back"} | {"type":"home"} | {"type":"recents"} | {"type":"search","query":"..."} | {"type":"url","url":"https://..."}}
 Rules: "scroll down"/"next reel" = scroll down; "previous reel" = scroll up. "photo kheencho/click photo/selfie" = photo. Questions: answer in speech (max 3 short sentences) with action null. Keep speech very short for commands (e.g. "Okay")."""
 
@@ -36,7 +36,7 @@ class JarvisService : Service() {
     private val history = mutableListOf<Pair<String, String>>()
     private var awake = false
     private var busy = false
-    private val sleepTask = Runnable { awake = false; color(Color.parseColor("#1aa7ff")) }
+    private val sleepTask = Runnable { awake = false; color(Color.parseColor("#00d9ff")) }
 
     override fun onBind(i: Intent?): IBinder? = null
 
@@ -54,13 +54,34 @@ class JarvisService : Service() {
         listen()
     }
 
-    private fun color(c: Int) { ((orb?.background) as? GradientDrawable)?.setColor(c) }
+    private var coreD: GradientDrawable? = null
+    private var glowD: GradientDrawable? = null
+
+    private fun color(c: Int) { coreD?.setColor(c); glowD?.setColor(c) }
 
     private fun addOrb() {
         val d = resources.displayMetrics.density
-        val size = (56 * d).toInt()
-        val v = View(this).apply {
-            background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(Color.parseColor("#1aa7ff")); alpha = 220 }
+        val size = (88 * d).toInt()
+        val coreSize = (44 * d).toInt()
+        val glow = View(this)
+        glowD = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(Color.parseColor("#00d9ff")) }
+        glow.background = glowD
+        val core = View(this)
+        coreD = GradientDrawable().apply {
+            shape = GradientDrawable.OVAL; setColor(Color.parseColor("#00d9ff"))
+            setStroke((2 * d).toInt(), Color.parseColor("#c8fbff"))
+        }
+        core.background = coreD
+        val v = android.widget.FrameLayout(this)
+        v.addView(glow, android.widget.FrameLayout.LayoutParams(size, size))
+        v.addView(core, android.widget.FrameLayout.LayoutParams(coreSize, coreSize, Gravity.CENTER))
+        for (p in listOf("scaleX", "scaleY", "alpha")) {
+            val from = if (p == "alpha") 0.55f else 0.5f
+            val to = if (p == "alpha") 0.12f else 1f
+            android.animation.ObjectAnimator.ofFloat(glow, p, from, to).apply {
+                duration = 1100; repeatCount = android.animation.ValueAnimator.INFINITE
+                repeatMode = android.animation.ValueAnimator.REVERSE; start()
+            }
         }
         val lp = WindowManager.LayoutParams(size, size, WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
@@ -81,7 +102,7 @@ class JarvisService : Service() {
     }
 
     private fun wake() {
-        awake = true; color(Color.parseColor("#3dffb0"))
+        awake = true; color(Color.parseColor("#b8f7ff"))
         h.removeCallbacks(sleepTask); h.postDelayed(sleepTask, 8000)
     }
 
@@ -124,7 +145,7 @@ class JarvisService : Service() {
     private fun ask(text: String) {
         busy = true; awake = false; h.removeCallbacks(sleepTask); color(Color.parseColor("#ff9d1a"))
         Thread {
-            val out = try { callClaude(text) } catch (e: Exception) { JSONObject().put("speech", "Network ya API key ka issue hai.") }
+            val out = try { callGemini(this, history, text) } catch (e: Exception) { JSONObject().put("speech", "Network ya API key ka issue hai.") }
             h.post {
                 val speech = out.optString("speech", "")
                 history.add("user" to text); history.add("assistant" to out.toString())
@@ -163,7 +184,7 @@ class JarvisService : Service() {
         })
         tts?.speak(t, TextToSpeech.QUEUE_FLUSH, null, "u")
     }
-    private fun done() { busy = false; color(Color.parseColor("#1aa7ff")); listen() }
+    private fun done() { busy = false; color(Color.parseColor("#00d9ff")); listen() }
 
     // ---------- actions ----------
     private fun s(a: JSONObject, k: String) = if (a.isNull(k)) "" else a.optString(k)
